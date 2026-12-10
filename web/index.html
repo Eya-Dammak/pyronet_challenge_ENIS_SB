@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS · PyroNet Adaptive simulator</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>PyroNet Adaptive</h1>
+    <div class="sub">NEXUS wildfire early warning · 3 field nodes, 1 gateway, 1 central platform</div>
+  </div>
+  <div class="speeds" role="group" aria-label="Simulation speed">
+    <button data-act="speed" data-p='{"value":1}' data-speed="1">1×</button>
+    <button data-act="speed" data-p='{"value":10}' data-speed="10">10×</button>
+    <button data-act="speed" data-p='{"value":30}' data-speed="30">30×</button>
+    <button data-act="speed" data-p='{"value":60}' data-speed="60">60×</button>
+    <button data-act="speed" data-p='{"value":300}' data-speed="300">300×</button>
+    <button id="pausebtn" data-act="pause">Pause</button>
+    <button data-act="reset">Reset</button>
+  </div>
+  <div class="clock num" id="clock">--:--:--</div>
+</header>
+
+<div class="chain" id="chain" aria-live="polite"></div>
+<div class="banner" id="banner" role="status"></div>
+
+<main>
+  <div class="col">
+    <div class="panel" id="mapwrap">
+      <canvas id="map" width="1000" height="843" aria-label="Map of the forest with nodes, gateway, village and fire"></canvas>
+      <div class="maphint" id="maphint">Click “Place fire”, then click the map</div>
+    </div>
+
+    <div class="panel">
+      <h2>Try it <small>every control acts on the simulated world, not on the software</small></h2>
+      <div class="ctl">
+        <section class="scn">
+          <h3>Scenarios</h3>
+          <button data-act="scenario" data-p='{"name":"wildfire"}'>Wildfire<small>detect, confirm, locate, alert</small></button>
+          <button data-act="scenario" data-p='{"name":"false_alarm"}'>False alarm<small>barbecue next to one node</small></button>
+          <button data-act="scenario" data-p='{"name":"offline"}'>Offline resilience<small>no Internet, no 2G, then recovery</small></button>
+          <button data-act="scenario" data-p='{"name":"node_loss"}'>Node destroyed<small>silent-node alarm</small></button>
+          <button data-act="scenario" data-p='{"name":"security"}'>Forged and replayed frames<small>authentication check</small></button>
+        </section>
+        <section>
+          <h3>Fire</h3>
+          <div class="btnrow">
+            <button id="armfire" class="primary" data-act="armfire">Place fire</button>
+            <button data-act="ignite" data-p='{"x":380,"y":330}'>Ignite default spot</button>
+            <button data-act="extinguish">Extinguish</button>
+          </div>
+          <h3 style="margin-top:10px">False-alarm source next to node</h3>
+          <div class="btnrow">
+            <select id="fa-node" aria-label="Node"><option value="1">Node 1</option><option value="2" selected>Node 2</option><option value="3">Node 3</option></select>
+            <button data-act="source" data-kind="barbecue">Barbecue</button>
+            <button data-act="source" data-kind="sun">Direct sunlight</button>
+            <button data-act="source" data-kind="dust">Dust</button>
+          </div>
+          <h3 style="margin-top:10px">Weather</h3>
+          <label>Wind from <input type="range" id="wind-from" min="0" max="359" value="315" data-act="wind"> <span id="wind-from-v" class="num">315°</span></label>
+          <label>Wind speed <input type="range" id="wind-speed" min="0" max="14" step="0.5" value="5" data-act="wind"> <span id="wind-speed-v" class="num">5 m/s</span></label>
+          <label>Cloudy days <button id="cloudy" data-act="cloudy">Off</button></label>
+        </section>
+        <section>
+          <h3>Failures</h3>
+          <div class="btnrow">
+            <button id="lk-internet" data-act="link" data-which="internet">Internet: up</button>
+            <button id="lk-cell" data-act="link" data-which="cell">Cellular: up</button>
+          </div>
+          <div class="btnrow">
+            <button id="lk-pi" data-act="link" data-which="pi">Raspberry Pi: up</button>
+            <button id="lk-board" data-act="link" data-which="board">Gateway board: up</button>
+          </div>
+          <label>Extra radio loss <input type="range" id="radio-loss" min="0" max="60" step="5" value="0" data-act="radioloss"> <span id="radio-loss-v" class="num">0 dB</span></label>
+          <h3 style="margin-top:10px">Attacker</h3>
+          <div class="btnrow">
+            <button data-act="attack" data-p='{"kind":"forged","node":1}'>Send forged frame</button>
+            <button data-act="attack" data-p='{"kind":"replay","node":3}'>Replay old frame</button>
+          </div>
+        </section>
+        <section>
+          <h3>Gateway rules</h3>
+          <label>Confirm with <select id="p-quorum" data-act="param" data-name="quorum"><option value="2">2 nodes (origin + 1)</option><option value="3">3 nodes (all)</option></select></label>
+          <label style="margin-top:4px">Window <select id="p-window" data-act="param" data-name="window"><option value="60">60 s (report default)</option><option value="120">120 s</option><option value="180">180 s</option></select></label>
+          <label style="margin-top:4px">Siren at <select id="p-siren" data-act="param" data-name="siren_on"><option value="confirmed">Confirmed</option><option value="alert">Alert (single node)</option></select></label>
+        </section>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Event log <small>newest first · clock is simulated time</small></h2>
+      <div id="log" role="log"></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="panel"><h2>Field nodes <small>the node detects, it never confirms</small></h2><div id="nodes"></div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>Normal</span><span><i style="background:var(--vig)"></i>Vigilance</span><span><i style="background:var(--alert)"></i>Alert</span><span><i style="background:var(--conf)"></i>Confirmed (gateway only)</span></div>
+    </div>
+    <div class="panel"><h2>Gateway <small>the gateway confirms</small></h2><div id="gw"></div></div>
+    <div class="panel"><h2>Central platform <small>the platform coordinates</small></h2><div id="central"></div></div>
+    <div class="panel"><h2>Report targets, measured in this run</h2><div class="kpis" id="kpi"></div></div>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
